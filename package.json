@@ -1,0 +1,27 @@
+{
+  "name": "com.xpo.feedback",
+  "version": "0.1.0",
+  "displayName": "Xpo Feedback",
+  "description": "Send player feedback, support requests, crash reports and analytics from Unity games to the Xpo Feedback Center. Includes a drop-in feedback button sample.",
+  "unity": "2021.3",
+  "author": {
+    "name": "Xpo"
+  },
+  "keywords": [
+    "feedback",
+    "crash reporting",
+    "analytics",
+    "support"
+  ],
+  "dependencies": {
+    "com.unity.modules.unitywebrequest": "1.0.0",
+    "com.unity.modules.imgui": "1.0.0"
+  },
+  "samples": [
+    {
+      "displayName": "Feedback Button",
+      "description": "A ready-made Feedback button and form (no prefab or UI package needed).",
+      "path": "Samples~/FeedbackButton"
+    }
+  ]
+}

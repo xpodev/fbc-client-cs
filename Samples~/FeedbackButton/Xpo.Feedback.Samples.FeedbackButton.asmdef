@@ -1,0 +1,16 @@
+{
+    "name": "Xpo.Feedback.Samples.FeedbackButton",
+    "rootNamespace": "",
+    "references": [
+        "Xpo.Feedback"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
