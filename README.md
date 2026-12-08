@@ -1,7 +1,7 @@
-# Xpo Feedback for Unity (C#)
+# com.xpo.feedback: C# client for the Xpo Feedback Center
 
 Send **player feedback**, **support requests**, **crash/error reports** and **usage
-analytics** from Unity games to the Xpo Feedback Center.
+analytics** from Unity games and .NET software to the Xpo Feedback Center.
 
 - Unity 2021.3 LTS or newer, on every platform: Windows, macOS, Linux, Android, iOS,
   WebGL and consoles. Requests use `UnityWebRequest`.
@@ -31,13 +31,14 @@ analytics** from Unity games to the Xpo Feedback Center.
 - [API reference](#api-reference)
 - [Outside Unity](#outside-unity)
 - [Development](#development)
+- [Versioning](#versioning)
 
 ## Installation
 
 In Unity open **Window › Package Manager › + › Add package from git URL…** and enter:
 
 ```
-https://github.com/xpodev/feedback-center.git?path=/clients/unity#unity-v0.1.0
+https://github.com/xpodev/fbc-client-cs.git#v0.1.0
 ```
 
 Or add it to `Packages/manifest.json`:
@@ -45,15 +46,15 @@ Or add it to `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.xpo.feedback": "https://github.com/xpodev/feedback-center.git?path=/clients/unity#unity-v0.1.0"
+    "com.xpo.feedback": "https://github.com/xpodev/fbc-client-cs.git#v0.1.0"
   }
 }
 ```
 
-Pin a release tag (`unity-vX.Y.Z`, see [CHANGELOG.md](CHANGELOG.md)) so every machine
-gets the same code. The repository is private, so git on each machine (and on your
-build server) needs read access to it. SSH works too:
-`git@github.com:xpodev/feedback-center.git?path=/clients/unity#unity-v0.1.0`.
+Unity needs `git` on the machine. Always pin a release tag (see
+[CHANGELOG.md](CHANGELOG.md) for the latest), so every machine and build server gets the
+same code. To try unreleased changes, use `#main` instead, and update with **Update** in
+the Package Manager.
 
 ## Quick start
 
@@ -392,7 +393,7 @@ key on a server you control, reports are marked *Verified*.
 ## Development
 
 ```bash
-cd "clients/unity/Tests~"
+cd "Tests~"
 dotnet test Xpo.Feedback.Tests                        # unit tests (plain .NET 8)
 dotnet build UnityCompileCheck                        # compile against Unity 2021.3 assemblies
 python3 meta_files.py                                 # add .meta files for new files
@@ -403,5 +404,15 @@ Unity requires a `.meta` file next to every file and folder of a package install
 from git; CI fails when one is missing (`meta_files.py --check`). Folders ending in
 `~` (`Tests~`, `Samples~`) aren't imported by Unity.
 
+The live tests need a Feedback Center to talk to. Run one from the (private)
+[feedback-center](https://github.com/xpodev/feedback-center) repository and create a
+public key with every capability for `FBC_TEST_KEY`.
+
+## Versioning
+
+Releases are tagged `vX.Y.Z`; see [CHANGELOG.md](CHANGELOG.md). Always pin a tag when
+installing. The client talks to the Feedback Center's `/v1` API, which only changes in
+backward-compatible ways, so older clients keep working against newer servers.
+
 To release: bump `version` in `package.json` and `FeedbackClient.Version`, add a
-CHANGELOG entry, and tag the commit `unity-vX.Y.Z`.
+CHANGELOG entry, and tag the commit `vX.Y.Z`.

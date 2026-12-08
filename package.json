@@ -7,6 +7,8 @@
   "author": {
     "name": "Xpo"
   },
+  "documentationUrl": "https://github.com/xpodev/fbc-client-cs#readme",
+  "changelogUrl": "https://github.com/xpodev/fbc-client-cs/blob/main/CHANGELOG.md",
   "keywords": [
     "feedback",
     "crash reporting",

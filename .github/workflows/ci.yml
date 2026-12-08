@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Unity itself isn't available in CI, so the package is compiled against Unity
+    # 2021.3's reference assemblies, and the core is tested on plain .NET.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: "Tests~"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Every package file has a .meta file
+        run: python3 meta_files.py --check
+      - name: Compile against Unity 2021.3
+        run: dotnet build UnityCompileCheck
+      - name: Unit tests
+        run: dotnet test Xpo.Feedback.Tests
