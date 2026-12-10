@@ -27,6 +27,9 @@ namespace Xpo.Feedback
         /// <summary>Timeout of each HTTP attempt. Default 10 seconds.</summary>
         public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
 
+        /// <summary>Timeout of each attachment upload attempt. Default 2 minutes.</summary>
+        public TimeSpan UploadTimeout { get; set; } = TimeSpan.FromMinutes(2);
+
         /// <summary>Extra attempts on network errors, HTTP 429 and 5xx. Default 2.</summary>
         public int Retries { get; set; } = 2;
 

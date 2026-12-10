@@ -1,6 +1,6 @@
 {
   "name": "com.xpo.feedback",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "Xpo Feedback",
   "description": "Send player feedback, support requests, crash reports and analytics from Unity games to the Xpo Feedback Center. Includes a drop-in feedback button sample.",
   "unity": "2021.3",

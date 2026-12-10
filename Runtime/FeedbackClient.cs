@@ -14,13 +14,13 @@ namespace Xpo.Feedback
     /// </summary>
     /// <remarks>
     /// User-facing calls (<see cref="SendFeedbackAsync(UserFeedback)"/>, <see cref="RequestSupportAsync(SupportRequest)"/>,
-    /// <see cref="GetKeyInfoAsync"/>) throw <see cref="FeedbackException"/> so your UI can react.
+    /// <see cref="UploadAttachmentAsync"/>, <see cref="GetKeyInfoAsync"/>) throw <see cref="FeedbackException"/> so your UI can react.
     /// Telemetry (<see cref="CaptureExceptionAsync"/>, <see cref="CaptureMessageAsync"/>, <see cref="Track"/>)
     /// never throws: reporting must never break your game.
     /// </remarks>
     public sealed partial class FeedbackClient : IDisposable
     {
-        public const string Version = "0.1.0";
+        public const string Version = "0.2.0";
         internal const string Sdk = "xpo-feedback-csharp/" + Version;
 
         /// <summary>Prefix of the SDK's own log messages (they are never reported back).</summary>
@@ -144,11 +144,16 @@ namespace Xpo.Feedback
         // ------------------------------------------------------------------ feedback & support
 
         /// <summary>Send feedback. Returns the new ticket's id. Throws <see cref="FeedbackException"/> on failure.</summary>
-        public Task<string> SendFeedbackAsync(string message, int? rating = null, string category = null) =>
+        public Task<SentItem> SendFeedbackAsync(string message, int? rating = null, string category = null) =>
             SendFeedbackAsync(new UserFeedback(message) { Rating = rating, Category = category });
 
-        /// <summary>Send feedback. Returns the new ticket's id. Throws <see cref="FeedbackException"/> on failure.</summary>
-        public async Task<string> SendFeedbackAsync(UserFeedback feedback)
+        /// <summary>
+        /// Send feedback, then upload its <see cref="UserFeedback.Attachments"/>. Returns the new
+        /// ticket's id (it converts to a string) and what happened to each file. Throws
+        /// <see cref="FeedbackException"/> if the feedback couldn't be sent; a file that fails
+        /// is listed in <see cref="SentItem.FailedAttachments"/> instead.
+        /// </summary>
+        public async Task<SentItem> SendFeedbackAsync(UserFeedback feedback)
         {
             if (feedback == null) throw new ArgumentNullException(nameof(feedback));
             if (string.IsNullOrWhiteSpace(feedback.Message)) throw new ArgumentException("The feedback message is empty", nameof(feedback));
@@ -163,15 +168,20 @@ namespace Xpo.Feedback
                 ["context"] = MergeContext(feedback.Context),
                 ["metadata"] = feedback.Metadata ?? new Dictionary<string, object>(),
             };
-            return IdOf(await RequestAsync("POST", "/feedback", body));
+            var id = IdOf(await RequestAsync("POST", "/feedback", body));
+            return await UploadAllAsync(AttachmentTarget.Feedback, id, feedback.Attachments);
         }
 
         /// <summary>Open a support request. Returns the new ticket's id. Throws <see cref="FeedbackException"/> on failure.</summary>
-        public Task<string> RequestSupportAsync(string subject, string message, EndUser user = null) =>
+        public Task<SentItem> RequestSupportAsync(string subject, string message, EndUser user = null) =>
             RequestSupportAsync(new SupportRequest(subject, message) { User = user });
 
-        /// <summary>Open a support request. Returns the new ticket's id. Throws <see cref="FeedbackException"/> on failure.</summary>
-        public async Task<string> RequestSupportAsync(SupportRequest request)
+        /// <summary>
+        /// Open a support request, then upload its <see cref="SupportRequest.Attachments"/>.
+        /// Throws <see cref="FeedbackException"/> if the request couldn't be sent; files work
+        /// as in <see cref="SendFeedbackAsync(UserFeedback)"/>.
+        /// </summary>
+        public async Task<SentItem> RequestSupportAsync(SupportRequest request)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
             if (string.IsNullOrWhiteSpace(request.Subject)) throw new ArgumentException("The subject is empty", nameof(request));
@@ -185,7 +195,64 @@ namespace Xpo.Feedback
                 ["context"] = MergeContext(request.Context),
                 ["metadata"] = request.Metadata ?? new Dictionary<string, object>(),
             };
-            return IdOf(await RequestAsync("POST", "/support", body));
+            var id = IdOf(await RequestAsync("POST", "/support", body));
+            return await UploadAllAsync(AttachmentTarget.Support, id, request.Attachments);
+        }
+
+        // ------------------------------------------------------------------ attachments
+
+        /// <summary>
+        /// Attach a file to feedback, a support request or an error report this key sent,
+        /// using the id it returned. The key needs the "attachments" capability. Throws
+        /// <see cref="FeedbackException"/> on failure.
+        /// </summary>
+        public async Task<Attachment> UploadAttachmentAsync(AttachmentTarget target, string itemId, FileAttachment file)
+        {
+            if (string.IsNullOrEmpty(itemId)) throw new ArgumentException("The item id is required", nameof(itemId));
+            if (file == null) throw new ArgumentNullException(nameof(file));
+            var path = "/" + FileAttachment.TargetPath(target) + "/" + Uri.EscapeDataString(itemId)
+                       + "/attachments?filename=" + Uri.EscapeDataString(file.FileName);
+            var data = await SendAsync(new TransportRequest
+            {
+                Method = "POST",
+                Url = BaseUrl + "/v1" + path,
+                RawBody = file.Data,
+                ContentType = file.ContentType,
+                Headers = new Dictionary<string, string> { ["Authorization"] = "Bearer " + _key },
+                Timeout = _options.UploadTimeout,
+            }) as Dictionary<string, object>;
+            if (data == null) throw new FeedbackException("Unexpected response from the Feedback Center");
+            return new Attachment
+            {
+                Id = Str(data, "id"),
+                FileName = Str(data, "filename"),
+                ContentType = Str(data, "content_type"),
+                Size = data.TryGetValue("size", out var size) && size != null ? Convert.ToInt64(size, CultureInfo.InvariantCulture) : 0,
+                Sha256 = Str(data, "sha256"),
+            };
+        }
+
+        private async Task<SentItem> UploadAllAsync(AttachmentTarget target, string id, IList<FileAttachment> files)
+        {
+            var stored = new List<Attachment>();
+            var failed = new List<FailedAttachment>();
+            if (files != null && id != null)
+            {
+                // One at a time: the server counts files per item and rate-limits uploads.
+                foreach (var file in files)
+                {
+                    if (file == null) continue;
+                    try
+                    {
+                        stored.Add(await UploadAttachmentAsync(target, id, file));
+                    }
+                    catch (FeedbackException ex)
+                    {
+                        failed.Add(new FailedAttachment(file.FileName, ex));
+                    }
+                }
+            }
+            return new SentItem(id, stored, failed);
         }
 
         // ------------------------------------------------------------------ errors
@@ -225,7 +292,7 @@ namespace Xpo.Feedback
                 metadata,
                 DateTimeOffset.UtcNow,
                 SnapshotBreadcrumbs());
-            return SendErrorAsync(payload);
+            return SendErrorAsync(payload, options?.Attachments);
         }
 
         /// <summary>Report a notable condition that isn't an exception. Never throws.</summary>
@@ -233,20 +300,32 @@ namespace Xpo.Feedback
         {
             if (string.IsNullOrEmpty(message)) return Task.FromResult<string>(null);
             var payload = ErrorPayload(null, message, null, options?.Level ?? level, options, options?.Metadata, DateTimeOffset.UtcNow, SnapshotBreadcrumbs());
-            return SendErrorAsync(payload);
+            return SendErrorAsync(payload, options?.Attachments);
         }
 
-        private async Task<string> SendErrorAsync(Dictionary<string, object> payload)
+        private async Task<string> SendErrorAsync(Dictionary<string, object> payload, IList<FileAttachment> attachments = null)
         {
+            string id;
             try
             {
-                return IdOf(await RequestAsync("POST", "/errors", payload));
+                id = IdOf(await RequestAsync("POST", "/errors", payload));
             }
             catch (Exception ex)
             {
                 LogWarning("could not report an error: " + ex.Message);
                 return null;
             }
+            try
+            {
+                var sent = await UploadAllAsync(AttachmentTarget.Errors, id, attachments);
+                foreach (var failed in sent.FailedAttachments)
+                    LogWarning("could not attach " + failed.FileName + " to an error report: " + failed.Error.Message);
+            }
+            catch (Exception ex)
+            {
+                LogWarning("could not attach files to an error report: " + ex.Message);
+            }
+            return id;
         }
 
         private Dictionary<string, object> ErrorPayload(
@@ -432,16 +511,18 @@ namespace Xpo.Feedback
 
         // ------------------------------------------------------------------ transport
 
-        private async Task<object> RequestAsync(string method, string path, object body)
-        {
-            var request = new TransportRequest
+        private Task<object> RequestAsync(string method, string path, object body) =>
+            SendAsync(new TransportRequest
             {
                 Method = method,
                 Url = BaseUrl + "/v1" + path,
                 Body = body == null ? null : Json.Serialize(body),
                 Headers = new Dictionary<string, string> { ["Authorization"] = "Bearer " + _key },
                 Timeout = _options.Timeout,
-            };
+            });
+
+        private async Task<object> SendAsync(TransportRequest request)
+        {
             for (var attempt = 0; ; attempt++)
             {
                 TransportResponse response;
