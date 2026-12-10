@@ -30,7 +30,13 @@ namespace Xpo.Feedback
                     downloadHandler = new DownloadHandlerBuffer(),
                     timeout = Math.Max(1, (int)Math.Ceiling(request.Timeout.TotalSeconds)),
                 };
-                if (request.Body != null)
+                if (request.RawBody != null)
+                {
+                    var type = request.ContentType ?? "application/octet-stream";
+                    www.uploadHandler = new UploadHandlerRaw(request.RawBody) { contentType = type };
+                    www.SetRequestHeader("Content-Type", type);
+                }
+                else if (request.Body != null)
                 {
                     www.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(request.Body)) { contentType = "application/json" };
                     www.SetRequestHeader("Content-Type", "application/json");

@@ -18,6 +18,15 @@ namespace Xpo.Feedback
         /// <summary>JSON body, or null for none.</summary>
         public string Body { get; set; }
 
+        /// <summary>
+        /// Binary body (an attachment upload), or null. Sent instead of <see cref="Body"/>,
+        /// with <see cref="ContentType"/>. Custom transports must send it to support attachments.
+        /// </summary>
+        public byte[] RawBody { get; set; }
+
+        /// <summary>Media type of <see cref="RawBody"/>.</summary>
+        public string ContentType { get; set; }
+
         public IReadOnlyDictionary<string, string> Headers { get; set; }
         public TimeSpan Timeout { get; set; }
     }
@@ -61,7 +70,12 @@ namespace Xpo.Feedback
             using (var cts = new System.Threading.CancellationTokenSource(request.Timeout))
             using (var message = new HttpRequestMessage(new HttpMethod(request.Method), request.Url))
             {
-                if (request.Body != null)
+                if (request.RawBody != null)
+                {
+                    message.Content = new ByteArrayContent(request.RawBody);
+                    message.Content.Headers.TryAddWithoutValidation("Content-Type", request.ContentType ?? "application/octet-stream");
+                }
+                else if (request.Body != null)
                     message.Content = new StringContent(request.Body, Encoding.UTF8, "application/json");
                 if (request.Headers != null)
                     foreach (var header in request.Headers)

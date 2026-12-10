@@ -58,6 +58,9 @@ namespace Xpo.Feedback
 
         /// <summary>Anything else worth keeping with the report (level, score, save slot…).</summary>
         public IDictionary<string, object> Metadata { get; set; }
+
+        /// <summary>Files uploaded once the feedback is sent. The key needs the "attachments" capability.</summary>
+        public IList<FileAttachment> Attachments { get; set; }
     }
 
     /// <summary>A support request. Include a way to reach the user (<see cref="User"/>'s email).</summary>
@@ -79,6 +82,9 @@ namespace Xpo.Feedback
         public EndUser User { get; set; }
         public IDictionary<string, object> Context { get; set; }
         public IDictionary<string, object> Metadata { get; set; }
+
+        /// <summary>Files uploaded once the request is sent. The key needs the "attachments" capability.</summary>
+        public IList<FileAttachment> Attachments { get; set; }
     }
 
     /// <summary>Options for <see cref="FeedbackClient.CaptureExceptionAsync"/> and <see cref="FeedbackClient.CaptureMessageAsync"/>.</summary>
@@ -92,6 +98,9 @@ namespace Xpo.Feedback
         public EndUser User { get; set; }
         public IDictionary<string, object> Context { get; set; }
         public IDictionary<string, object> Metadata { get; set; }
+
+        /// <summary>Files (a log, a save file, a screenshot) uploaded once the error is sent. A file that fails is only logged.</summary>
+        public IList<FileAttachment> Attachments { get; set; }
     }
 
     /// <summary>Something that happened before an error; the latest ones are sent with the next error report.</summary>
@@ -139,7 +148,7 @@ namespace Xpo.Feedback
         /// <summary>"public" or "protected".</summary>
         public string Kind { get; internal set; }
 
-        /// <summary>Any of "feedback", "support", "errors", "analytics".</summary>
+        /// <summary>Any of "feedback", "support", "errors", "analytics", "attachments".</summary>
         public IReadOnlyList<string> Capabilities { get; internal set; } = Array.Empty<string>();
 
         /// <summary>Whether the key has a capability, e.g. <c>info.Can("support")</c>.</summary>

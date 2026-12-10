@@ -23,6 +23,7 @@ analytics** from Unity games and .NET software to the Xpo Feedback Center.
 - [Configuration](#configuration)
 - [Feedback and support requests](#feedback-and-support-requests)
 - [Errors and crashes](#errors-and-crashes)
+- [Attachments](#attachments)
 - [Analytics](#analytics)
 - [Threads, async and platforms](#threads-async-and-platforms)
 - [Error handling](#error-handling)
@@ -38,7 +39,7 @@ analytics** from Unity games and .NET software to the Xpo Feedback Center.
 In Unity open **Window › Package Manager › + › Add package from git URL…** and enter:
 
 ```
-https://github.com/xpodev/fbc-client-cs.git#v0.1.0
+https://github.com/xpodev/fbc-client-cs.git#v0.2.0
 ```
 
 Or add it to `Packages/manifest.json`:
@@ -46,7 +47,7 @@ Or add it to `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.xpo.feedback": "https://github.com/xpodev/fbc-client-cs.git#v0.1.0"
+    "com.xpo.feedback": "https://github.com/xpodev/fbc-client-cs.git#v0.2.0"
   }
 }
 ```
@@ -200,6 +201,7 @@ supportButton.SetActive(info.Can("support"));
 | `Environment` | `editor` / `development` / `production` | From the editor and *Development Build* flag |
 | `Context` | | Extra context sent with every report |
 | `Timeout` | 10 s | Per HTTP attempt |
+| `UploadTimeout` | 2 min | Per attachment upload attempt |
 | `Retries` | 2 | Extra attempts on network errors, HTTP 429 and 5xx (0.5 s, 1 s, … up to 4 s) |
 | `MaxBreadcrumbs` | 50 | Kept for the next error report |
 | `BatchSize` / `FlushInterval` | 20 / 10 s | Analytics are sent when either is reached |
@@ -246,7 +248,8 @@ await client.RequestSupportAsync(new SupportRequest("Purchase not received", "I 
 
 Both return the new ticket's id and throw `FeedbackException` on failure (see
 [Error handling](#error-handling)). They appear in the dashboard's **Feedback** and
-**Support** inboxes.
+**Support** inboxes. To send a screenshot, log or save file with them, see
+[Attachments](#attachments).
 
 ## Errors and crashes
 
@@ -285,6 +288,83 @@ twice. Inner exceptions' stack traces are included; their messages go to
 `metadata.inner_exceptions`, so variable text doesn't split one problem into many
 issues. Pass `Fingerprint` to group reports your own way.
 
+## Attachments
+
+Feedback, support requests and error reports can carry files: a screenshot, the player
+log, a save file, a replay. **The key needs the `attachments` capability**, which is
+off unless someone turns it on when creating the key in the dashboard. Without it every
+upload fails with 403.
+
+Set `Attachments` and the client uploads each file after the item is sent:
+
+```csharp
+// A screenshot of the moment the player opened the form. Capture it before showing the
+// form, at the end of a frame.
+private byte[] _screenshot;
+
+private IEnumerator CaptureThenOpenForm()
+{
+    yield return new WaitForEndOfFrame();
+    var texture = ScreenCapture.CaptureScreenshotAsTexture();
+    _screenshot = texture.EncodeToPNG();
+    Destroy(texture);
+    form.SetActive(true);
+}
+
+public async void Send()
+{
+    var sent = await XpoFeedback.Client.SendFeedbackAsync(new UserFeedback(message.text)
+    {
+        Attachments = new[]
+        {
+            new FileAttachment("screenshot.png", _screenshot),
+            FileAttachment.FromFile(Path.Combine(Application.persistentDataPath, "save1.dat")),
+        },
+    });
+    if (sent.FailedAttachments.Count > 0)
+        status.text = "Sent, but the screenshot couldn't be attached.";
+}
+```
+
+A `FileAttachment` is a file name, its bytes and an optional content type (guessed from
+the file name: `.png`, `.jpg`, `.txt`, `.log`, `.json`, `.zip` and others). Use
+`FileAttachment.FromText("notes.txt", text)` for text (sent as UTF-8) and
+`FileAttachment.FromFile(path)` to read a file from disk (not on WebGL, which has no
+file system access).
+
+The item is sent first. If it fails, the call throws (or, for errors, returns `null`)
+and no files are sent. Once it is stored, the files are uploaded one at a time. A file
+that fails doesn't throw, because the item itself was sent. `SendFeedbackAsync` and
+`RequestSupportAsync` return a `SentItem`: its `Id` is the ticket id (it also converts
+to a `string`, so `string id = await client.SendFeedbackAsync(…)` still works),
+`Attachments` lists the files stored and `FailedAttachments` the ones that weren't, each
+with its `FeedbackException`. `CaptureOptions.Attachments` works the same for errors;
+a file that fails is only logged:
+
+```csharp
+_ = XpoFeedback.Client.CaptureExceptionAsync(e, new CaptureOptions
+{
+    Attachments = new[] { FileAttachment.FromFile(Application.consoleLogPath) },
+});
+```
+
+To attach a file later, send the item without attachments and upload to the id it
+returned:
+
+```csharp
+string id = await client.SendFeedbackAsync("Crashed after the boss fight");
+Attachment stored = await client.UploadAttachmentAsync(AttachmentTarget.Feedback, id, new FileAttachment("run-42.replay", replayBytes));
+```
+
+`UploadAttachmentAsync` takes `AttachmentTarget.Feedback`, `Support` or `Errors` (with
+the event id `CaptureExceptionAsync` returned) and throws `FeedbackException`. Only the
+key that sent an item can attach files to it.
+
+The server limits each file to 25 MB, each item to 5 files, and uploads to the first
+day after the item was sent (default settings; see [Limits](#limits)). Each upload
+attempt may take `UploadTimeout` (2 minutes by default). A custom `Transport` must send
+`TransportRequest.RawBody` with its `ContentType` for uploads to work.
+
 ## Analytics
 
 ```csharp
@@ -315,8 +395,8 @@ kept in memory only, so events queued when the game is killed are lost.
 
 | Method | On failure |
 |---|---|
-| `SendFeedbackAsync`, `RequestSupportAsync`, `GetKeyInfoAsync` | Throw `FeedbackException` (invalid arguments throw `ArgumentException` before sending) |
-| `CaptureExceptionAsync`, `CaptureMessageAsync` | Return `null` and log a warning |
+| `SendFeedbackAsync`, `RequestSupportAsync`, `UploadAttachmentAsync`, `GetKeyInfoAsync` | Throw `FeedbackException` (invalid arguments throw `ArgumentException` before sending; a failed attachment of `SendFeedbackAsync` or `RequestSupportAsync` is listed in `FailedAttachments` instead) |
+| `CaptureExceptionAsync`, `CaptureMessageAsync` | Return `null` and log a warning (a failed attachment is only logged) |
 | `Track`, `FlushAsync`, `AddBreadcrumb` | Never throw |
 
 `FeedbackException.Status` is the HTTP status, or `null` (`IsNetworkError`) when the
@@ -326,8 +406,10 @@ server couldn't be reached:
 |---|---|
 | `null` | Offline, timeout, DNS failure (already retried) |
 | 401 | Missing, invalid or revoked key |
-| 403 | The key lacks the capability, or the WebGL origin isn't allowed |
-| 413 | Request too large |
+| 403 | The key lacks the capability, the WebGL origin isn't allowed, or an attachment came more than a day after its item |
+| 404 | Attaching to an item that doesn't exist or was sent with another key |
+| 409 | The item already has the most attachments allowed |
+| 413 | Request, or attached file, too large |
 | 422 | Invalid input; the message names the field |
 | 429 | Rate limited (already retried) |
 | 5xx | Server problem (already retried) |
@@ -353,6 +435,10 @@ Enforced by the server (HTTP 422 when exceeded).
 | Error message / stack trace | 10,000 / 200,000 characters (the SDK truncates) |
 | Breadcrumbs per report | 200 (the SDK keeps 50 by default) |
 | Events per batch / event name | 100 / 128 characters |
+| Attachment size | 25 MB per file (default server setting) |
+| Attachments per item | 5 (default server setting) |
+| Attaching after sending | Within a day (default server setting) |
+| Attachment uploads | 30 per minute per key, and per player's address for public keys (default server setting) |
 
 **Hebrew and other right-to-left text** is sent and stored correctly, and the dashboard
 shows it properly. Inside the game, Unity's built-in text (IMGUI, the sample button,
@@ -369,8 +455,9 @@ form with TextMeshPro and an RTL text component.
 
 | Member | |
 |---|---|
-| `SendFeedbackAsync(string message, int? rating, string category)` / `SendFeedbackAsync(UserFeedback)` | `Task<string>` ticket id |
-| `RequestSupportAsync(string subject, string message, EndUser user)` / `RequestSupportAsync(SupportRequest)` | `Task<string>` ticket id |
+| `SendFeedbackAsync(string message, int? rating, string category)` / `SendFeedbackAsync(UserFeedback)` | `Task<SentItem>` ticket id and attachments |
+| `RequestSupportAsync(string subject, string message, EndUser user)` / `RequestSupportAsync(SupportRequest)` | `Task<SentItem>` ticket id and attachments |
+| `UploadAttachmentAsync(AttachmentTarget, string itemId, FileAttachment)` | `Task<Attachment>` (`Id`, `FileName`, `ContentType`, `Size`, `Sha256`) |
 | `GetKeyInfoAsync()` | `Task<KeyInfo>` (`Application`, `Kind`, `Capabilities`, `Can(…)`) |
 | `CaptureExceptionAsync(Exception, CaptureOptions)` | `Task<string>` event id or null |
 | `CaptureMessageAsync(string, ErrorLevel, CaptureOptions)` | `Task<string>` event id or null |

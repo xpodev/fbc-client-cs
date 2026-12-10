@@ -30,6 +30,12 @@ namespace Xpo.Feedback.Tests
                 Category = "praise",
                 Metadata = new Dictionary<string, object> { ["level"] = 3 },
             }));
+            var sent = await client.SendFeedbackAsync(new UserFeedback("With a screenshot")
+            {
+                Attachments = new[] { new FileAttachment("screen.png", new byte[] { 0x89, 0x50, 0x4E, 0x47 }) },
+            });
+            Assert.Empty(sent.FailedAttachments);
+            Assert.Equal(4, Assert.Single(sent.Attachments).Size);
             Assert.NotNull(await client.RequestSupportAsync("Purchase missing", "I bought coins but didn't get them"));
             Assert.NotNull(await client.CaptureExceptionAsync(new InvalidOperationException("Test exception from the C# SDK")));
             client.Track("sdk_test", new Dictionary<string, object> { ["ok"] = true });
